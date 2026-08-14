@@ -13,6 +13,7 @@ from pyrogram.types import Message
 from pyrogram.errors.exceptions.bad_request_400 import YouBlockedUser
 from pyrogram.errors import FloodWait
 
+from embykeeper.config import config
 from embykeeper.utils import async_partial, truncate_str
 
 from .lock import super_ad_shown, super_ad_shown_lock, authed_services, authed_services_lock
@@ -26,12 +27,54 @@ class LinkError(Exception):
 class Link:
     """云服务类, 用于认证和高级权限任务通讯."""
 
-    bot = "embykeeper_auth_bot"
+    default_bot = "embykeeper_auth_bot"
+    # 依赖云服务算力的授权项, 禁用云服务后这些站点无法工作, 将被跳过而非直接失败.
+    cloud_services = ("captcha", "ocr", "visual")
     post_count = 0
+    disabled_notified = False
 
     def __init__(self, client: Client):
         self.client = client
         self.log = logger.bind(scheme="telelink", username=client.me.full_name)
+
+    @staticmethod
+    def link_config():
+        """当前的云服务配置, 配置未载入时为 None."""
+        try:
+            return config.link
+        except (RuntimeError, AttributeError):
+            return None
+
+    @property
+    def bot(self):
+        """云服务 Bot 的用户名, 可通过 link.bot 配置为自建 Bot."""
+        conf = self.link_config()
+        return (getattr(conf, "bot", None) or self.default_bot).lstrip("@")
+
+    @property
+    def enabled(self):
+        """是否启用云服务通讯."""
+        conf = self.link_config()
+        return True if conf is None else bool(conf.enabled)
+
+    @property
+    def auth_required(self):
+        """是否需要通过云服务进行功能授权."""
+        conf = self.link_config()
+        if conf is None:
+            return True
+        return bool(conf.enabled) and bool(conf.require_auth)
+
+    def _notify_disabled(self, name: str = None):
+        """云服务被禁用时, 首次请求发出提示."""
+        if not Link.disabled_notified:
+            Link.disabled_notified = True
+            self.log.info(
+                "已禁用云服务 (link.enabled = false), 依赖云服务的功能 (验证码解答, 智能回答, "
+                "Telegram 日志推送等) 将不可用, 其他站点签到不受影响."
+            )
+        if name:
+            self.log.debug(f"[gray50]云服务已禁用, 跳过服务请求: {name}[/]")
 
     @property
     def instance(self):
@@ -93,6 +136,13 @@ class Link:
             name: 请求名称, 用于用户提示
             fail: 当出现错误时抛出错误, 而非发送日志
         """
+        if not self.enabled:
+            self._notify_disabled(name)
+            if fail:
+                raise LinkError("云服务已禁用 (link.enabled = false)")
+            else:
+                return None
+
         Link.post_count += 1
         try:
             self.log.info(f"正在进行服务请求: {name}")
@@ -152,7 +202,7 @@ class Link:
                             self.log.warning(msg)
                             return None
                 except YouBlockedUser:
-                    msg = "您在账户中禁用了用于 API 信息传递的 Bot: @embykeeper_auth_bot, 这将导致 embykeeper 无法运行, 请尝试取消禁用."
+                    msg = f"您在账户中禁用了用于 API 信息传递的 Bot: @{self.bot}, 这将导致 embykeeper 无法运行, 请尝试取消禁用."
                     if fail:
                         raise LinkError(msg)
                     else:
@@ -226,6 +276,21 @@ class Link:
 
     async def auth(self, service: str, log_func=None):
         """向机器人发送授权请求."""
+        if not self.enabled and service in self.cloud_services:
+            # 该功能需要云服务算力, 禁用云服务后无法完成, 直接跳过.
+            self._notify_disabled()
+            msg = f"该站点需要云服务 {service.upper()} 支持, 但云服务已禁用 (link.enabled = false), 将跳过."
+            (log_func or self.log.info)(msg)
+            return False
+
+        if not self.auth_required:
+            # 云服务认证已禁用, 视为所有功能均已授权, 不与云服务 Bot 通讯.
+            # 此处不写入认证缓存, 以便配置被修改后可以立刻恢复正常的认证流程.
+            if not self.enabled:
+                self._notify_disabled()
+            self.log.debug(f"[gray50]已跳过服务 {service.upper()} 认证.[/]")
+            return True
+
         async with authed_services_lock:
             user_auth_cache = authed_services.get(self.client.me.id, {}).get(service, None)
             if user_auth_cache is not None:

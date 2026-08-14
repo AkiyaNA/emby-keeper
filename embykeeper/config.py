@@ -456,6 +456,30 @@ class ConfigManager(ProxyBase):
         doc.add(nl())
 
         doc.add(comment("=" * 80))
+        doc.add(comment("Embykeeper 云服务相关设置"))
+        doc.add(
+            comment(
+                "云服务通过 Bot (默认 @embykeeper_auth_bot) 提供验证码解答, 智能问答, 功能授权与日志推送."
+            )
+        )
+        doc.add(comment("若您只需要无需验证码的站点签到, 可以取消注释以下设置以禁用云服务."))
+        doc.add(comment(f"详见: https://emby-keeper.github.io/guide/配置文件#link-子项"))
+        doc.add(comment("=" * 80))
+        doc.add(nl())
+        doc.add(comment("禁用云服务, 依赖云服务的功能将被跳过, 功能授权将直接通过:"))
+        for line in item({"link": {"enabled": False}}).as_string().strip().split("\n"):
+            doc.add(comment(line))
+        doc.add(nl())
+        doc.add(comment("仅跳过功能授权, 但仍使用云服务的验证码解答等功能:"))
+        for line in item({"link": {"require_auth": False}}).as_string().strip().split("\n"):
+            doc.add(comment(line))
+        doc.add(nl())
+        doc.add(comment("使用自建的云服务 Bot (需要实现相同的通讯协议):"))
+        for line in item({"link": {"bot": "your_own_bot"}}).as_string().strip().split("\n"):
+            doc.add(comment(line))
+        doc.add(nl())
+
+        doc.add(comment("=" * 80))
         doc.add(comment("日志推送相关设置"))
         doc.add(comment(f"详见: https://emby-keeper.github.io/guide/配置文件#notifier-子项"))
         doc.add(comment("=" * 80))

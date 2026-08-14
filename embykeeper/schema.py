@@ -103,6 +103,21 @@ class RegistrarConfig(ConfigModel):
         return getattr(self, site, {})
 
 
+class LinkConfig(ConfigModel):
+    """Embykeeper 云服务 (Auth Bot) 相关设置."""
+
+    enabled: Optional[bool] = True
+    bot: Optional[str] = "embykeeper_auth_bot"
+    require_auth: Optional[bool] = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def clean_bot(cls, values):
+        if isinstance(values, dict) and values.get("bot"):
+            values["bot"] = str(values["bot"]).strip().lstrip("@")
+        return values
+
+
 class NotifierConfig(ConfigModel):
     enabled: Optional[bool] = False
     account: Optional[Union[int, str]] = 1
@@ -266,6 +281,7 @@ class Config(ConfigModel):
     registrar: Optional[RegistrarConfig] = RegistrarConfig()
     telegram: Optional[TelegramConfig] = TelegramConfig()
     notifier: Optional[NotifierConfig] = NotifierConfig()
+    link: Optional[LinkConfig] = LinkConfig()
     site: Optional[SiteConfig] = None
 
     # 向后兼容字段

@@ -106,6 +106,15 @@ async def start_notifier():
         return stream_log, stream_msg
 
     # Default to telegram
+    if not (config.link and config.link.enabled):
+        logger.error(
+            "已禁用云服务 (link.enabled = false), 无法通过 Telegram 推送日志, "
+            '请使用 Apprise 推送 (notifier.method = "apprise").'
+        )
+        if not change_handle_notifier:
+            change_handle_notifier = config.on_change("notifier", _handle_config_change)
+        return None
+
     accounts = config.telegram.account
     account = None
     if isinstance(notifier.account, int):
